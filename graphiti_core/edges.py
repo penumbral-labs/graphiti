@@ -29,6 +29,7 @@ from graphiti_core.driver.driver import GraphDriver, GraphProvider
 from graphiti_core.embedder import EmbedderClient
 from graphiti_core.errors import EdgeNotFoundError, GroupsEdgesNotFoundError
 from graphiti_core.helpers import parse_db_date
+from graphiti_core.utils.datetime_utils import convert_datetimes_to_strings
 from graphiti_core.models.edges.edge_db_queries import (
     COMMUNITY_EDGE_RETURN,
     EPISODIC_EDGE_RETURN,
@@ -354,6 +355,13 @@ class EntityEdge(Edge):
             result = await driver.execute_query(
                 get_entity_edge_save_query(driver.provider),
                 **edge_data,
+            )
+        elif driver.provider == GraphProvider.NEO4J:
+            attributes = convert_datetimes_to_strings(self.attributes) if self.attributes else {}
+            edge_data['attributes'] = json.dumps(attributes) if attributes else '{}'
+            result = await driver.execute_query(
+                get_entity_edge_save_query(driver.provider),
+                edge_data=edge_data,
             )
         else:
             edge_data.update(self.attributes or {})
@@ -961,6 +969,18 @@ def get_entity_edge_from_record(record: Any, provider: GraphProvider) -> EntityE
     episodes = record['episodes']
     if provider == GraphProvider.KUZU:
         attributes = json.loads(record['attributes']) if record['attributes'] else {}
+    elif provider == GraphProvider.NEO4J:
+        raw_attrs = record.get('attributes', '')
+        if raw_attrs and isinstance(raw_attrs, str):
+            attributes = json.loads(raw_attrs)
+        else:
+            all_props = record.get('all_properties', {})
+            if all_props:
+                attributes = dict(all_props)
+                for key in ('uuid', 'source_node_uuid', 'target_node_uuid', 'fact', 'fact_embedding', 'name', 'group_id', 'episodes', 'created_at', 'expired_at', 'valid_at', 'invalid_at', 'attributes'):
+                    attributes.pop(key, None)
+            else:
+                attributes = {}
     else:
         attributes = record['attributes']
         attributes.pop('uuid', None)

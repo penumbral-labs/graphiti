@@ -46,7 +46,7 @@ from graphiti_core.models.nodes.node_db_queries import (
     get_episode_node_save_query,
     get_saga_node_save_query,
 )
-from graphiti_core.utils.datetime_utils import utc_now
+from graphiti_core.utils.datetime_utils import convert_datetimes_to_strings, utc_now
 
 logger = logging.getLogger(__name__)
 
@@ -557,6 +557,15 @@ class EntityNode(Node):
                 get_entity_node_save_query(driver.provider, labels=''),
                 **entity_data,
             )
+        elif driver.provider == GraphProvider.NEO4J:
+            attributes = convert_datetimes_to_strings(self.attributes) if self.attributes else {}
+            entity_data['attributes'] = json.dumps(attributes) if attributes else '{}'
+            labels = ':'.join(self.labels + ['Entity'])
+
+            result = await driver.execute_query(
+                get_entity_node_save_query(driver.provider, labels),
+                entity_data=entity_data,
+            )
         else:
             entity_data.update(self.attributes or {})
             labels = ':'.join(self.labels + ['Entity'])
@@ -1020,6 +1029,18 @@ def get_episodic_node_from_record(record: Any) -> EpisodicNode:
 def get_entity_node_from_record(record: Any, provider: GraphProvider) -> EntityNode:
     if provider == GraphProvider.KUZU:
         attributes = json.loads(record['attributes']) if record['attributes'] else {}
+    elif provider == GraphProvider.NEO4J:
+        raw_attrs = record.get('attributes', '')
+        if raw_attrs and isinstance(raw_attrs, str):
+            attributes = json.loads(raw_attrs)
+        else:
+            all_props = record.get('all_properties', {})
+            if all_props:
+                attributes = dict(all_props)
+                for key in ('uuid', 'name', 'group_id', 'name_embedding', 'summary', 'created_at', 'labels', 'attributes'):
+                    attributes.pop(key, None)
+            else:
+                attributes = {}
     else:
         attributes = record['attributes']
         attributes.pop('uuid', None)
